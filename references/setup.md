@@ -73,11 +73,11 @@ Restart the agent. The tools become available as:
 | `blackforge_catalog` | venues + 169 metric definitions | *(keyless — call first)* |
 | `blackforge_symbols` | pairs a venue trades | `exchange` |
 | `blackforge_latest` | latest closed 5-min bucket | `exchange`, `symbol`, `columns?` |
-| `blackforge_series` | a metric over a time range | `exchange`, `symbol`, `metric`, `from`, `to`, `interval` |
+| `blackforge_series` | a metric over a time range, or several of one pair in one call | `exchange`, `symbol`, `metric` or `metrics` (array), `from`, `to`, `interval` |
 | `blackforge_usage` | recent usage + rows remaining | *(none)* |
 | `blackforge_futures_symbols` | contracts a futures venue lists | `exchange` |
 | `blackforge_futures_latest` | latest bucket for one futures contract | `exchange`, `symbol`, `columns?` |
-| `blackforge_futures_series` | one futures column over a time range | `exchange`, `symbol`, `metric`, `from`, `to`, `interval` |
+| `blackforge_futures_series` | one futures column over a time range, or several of one contract | `exchange`, `symbol`, `metric` or `metrics` (array), `from`, `to`, `interval` |
 | `blackforge_futures_top` | contracts ranked by one column, one venue or all | `metric`, `baseAsset?`, `exchange?`, `contractType?`, `order?`, `limit?` |
 | `blackforge_futures_liquidations` | liquidation events, newest first (Max and up) | `exchange?`, `symbol?`, `side?`, `from?`, `to?`, `limit?` |
 
@@ -115,6 +115,9 @@ blackforge latest  --exchange binance --symbol BTCUSDT [--columns price,downDept
 blackforge series  --exchange binance --symbol BTCUSDT \
                    --metric downDepth5 --interval 1h \
                    --from 2026-07-01T00:00:00Z --to 2026-07-08T00:00:00Z --output json
+blackforge series  --exchange binance --symbol BTCUSDT \
+                   --metrics price,buyTradeVol,sellTradeVol --interval 1d \
+                   --from 2026-10-01T00:00:00Z --to 2026-11-01T00:00:00Z --output csv   # ts, then one column per metric
 blackforge usage
 
 # futures (linear contracts)

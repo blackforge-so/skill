@@ -56,7 +56,8 @@ prices, fear-and-greed, exchange app-store ranks, market-wide news rate) · near
 > `missingTrades` concerns.
 >
 > `bookAgeTime` and `seedDepth` are the opposite case: internal, and deliberately
-> **accepted-and-ignored** in `columns=` — harmless there, though they do 400 a `series` call.
+> **accepted-and-ignored** in `columns=`, harmless there, though they do 400 a single-`metric` `series`
+> call (in a `metrics` list they are ignored, as in `columns=`).
 
 ## Keys & timestamps  
 _family key: `keys` · 4 metrics_

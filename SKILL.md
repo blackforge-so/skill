@@ -74,9 +74,10 @@ returns the 9 venues (each with its `minPlan`) and all 169 metrics with `key`, `
   liquidity" → the right `downDepth*` / `upDepth*` / `bidLiqRemoved` … key).
 
   **Some words have no key.** There is no spread column — the catalog has `bestBid` and `bestAsk`,
-  and a spread is something YOU derive from two `blackforge_series` calls. When the catalog has no
-  key for what was asked, say so and offer what it does measure. Never answer a spread question
-  with a depth number: depth is resting size, not the distance between the two sides.
+  and a spread is something YOU derive from both, read in one `blackforge_series` call with
+  `metrics`. When the catalog has no key for what was asked, say so and offer what it does
+  measure. Never answer a spread question with a depth number: depth is resting size, not the
+  distance between the two sides.
 
 Never invent a metric key or a venue name. If you already hold a recent catalog in the conversation
 you may reuse it, but when unsure, re-fetch — it is cheap and keyless. For a compact index of every
@@ -93,12 +94,24 @@ To list the pairs a venue trades, call **`blackforge_symbols({exchange})`**
 | The user wants… | Call | Notes |
 |---|---|---|
 | a coin's **latest** stats on a venue (one snapshot) | `blackforge_latest({exchange, symbol, columns?})` | returns `{ ts, values }` for the last complete bucket **at the caller's plan granularity** — **`1m` on ultra and payg** (the 5-minute record until that venue's one-minute rows exist), `5m` on max, **`1h` on pro, `1d` on free**. On the coarser tiers `ts` is the bucket start, so a free key's "latest" can be a day old. Nothing in the response says which granularity you got, so state the bucket length you are reading. Pass `columns` (metric keys) to keep the answer focused; omit for the full row. |
-| how a metric **moved over a time range** | `blackforge_series({exchange, symbol, metric, from, to, interval})` | returns `{ points: [{ ts, value }] }`, `ts` in epoch ms. One metric per call. |
+| how a metric **moved over a time range** | `blackforge_series({exchange, symbol, metric, from, to, interval})` | returns `{ points: [{ ts, value }] }`, `ts` in epoch ms. |
+| how **several metrics of the same pair** moved over the same range | `blackforge_series({exchange, symbol, metrics:[a, b, c], from, to, interval})` | one call instead of one per metric: `{ metrics, points: [{ ts, values: { a, b, c } }] }`, one point per bucket, `null` where a metric has no point. Up to 50 keys; pass `metric` or `metrics`, never both. |
 | **which pairs** a venue lists | `blackforge_symbols({exchange})` | |
 | **usage / quota** left | `blackforge_usage()` | recent daily usage + rows remaining this month. |
 
-CLI fallback maps 1:1: `blackforge latest …`, `blackforge series …`, `blackforge symbols …`,
-`blackforge usage`. Prefer `--output json` when you will parse the result.
+CLI fallback maps 1:1: `blackforge latest …`, `blackforge series …` (`--metrics a,b,c` for several),
+`blackforge symbols …`, `blackforge usage`. Prefer `--output json` when you will parse the result.
+
+**Several metrics of one pair over one range → one call with `metrics`.** Whenever the answer
+needs two or more columns of the same (exchange, symbol) over the same `from`/`to`/`interval` (a
+spread from `bestBid` and `bestAsk`, taker buy against sell, depth on both sides), make one
+`blackforge_series` call with `metrics` rather than one call per metric. Each value is exactly what
+that metric returns on its own and the rows charged are the same as separate calls; the call saves
+round trips and rate-limit admissions. Two things change with it: the 50,000-point cap counts
+buckets × metrics (five keys leave 10,000 buckets each, so `truncated: true` comes sooner; split
+the range or coarsen the interval), and a key above the plan is dropped from `metrics` and named in
+`columnsOmitted` while the rest are served. An unknown key, including the five identity/state
+fields below, 400s the whole call. Different pairs or venues still take one call each.
 
 **Choosing `interval` for a series.** The only valid values are **`1m`, `5m`, `1h`, `1d`** — anything
 else 400s. The interval is **plan-gated as well as size-gated**: asking finer than your plan's floor
@@ -252,13 +265,13 @@ every venue, use `baseAsset` (normalised: kucoin XBT reads BTC), never string su
 | The user wants… | Call | Notes |
 |---|---|---|
 | a contract's **latest** funding, open interest or prices | `blackforge_futures_latest({exchange, symbol, columns?})` | last complete bucket at the plan's interval; the response names its `interval`. Text columns (`baseAsset`, `quoteAsset`, `contractType`) come back as strings. |
-| how funding, open interest, volume or liquidations **moved** | `blackforge_futures_series({exchange, symbol, metric, from, to, interval})` | numeric columns only; same 50k-point cap and `truncated` flag as spot. Flows are summed into a bucket; prices, funding and open interest are the bucket's last minute. |
+| how funding, open interest, volume or liquidations **moved** | `blackforge_futures_series({exchange, symbol, metric, from, to, interval})` | numeric columns only; same 50k-point cap and `truncated` flag as spot. Flows are summed into a bucket; prices, funding and open interest are the bucket's last minute. Several columns of one contract: `metrics:[…]` in one call, exactly as on spot. |
 | the **same coin across venues**, or the highest/lowest values on a venue | `blackforge_futures_top({metric, baseAsset?, exchange?, contractType?, order?, limit?})` | ranks contracts on the latest complete bucket; `baseAsset:'BTC'` with no `exchange` is the cross-venue table. `limit` up to 100. |
 | individual **liquidation events** | `blackforge_futures_liquidations({exchange?, symbol?, side?, from?, to?, limit?})` | newest first, last hour by default, `limit` up to 1000. Max, Ultra and PAYG only. |
 | which contracts a venue lists | `blackforge_futures_symbols({exchange})` | not metered. |
 
 CLI fallback: `blackforge futures latest|series|top|liquidations|symbols` with the same parameters
-(`--base-asset`, `--contract-type`, `--side`, `--limit`), `--output json` to parse.
+(`--base-asset`, `--contract-type`, `--side`, `--limit`, `--metrics` on `series`), `--output json` to parse.
 
 ### Plans and history
 
@@ -329,8 +342,9 @@ measured quantity, with the window and interval used; check `qualitySummary` for
 
 **"What's the basis between the BTC perp and spot on OKX?"**
 → `blackforge_futures_latest({exchange:'okx', symbol:'BTC-USDT-SWAP', columns:['markPrice','indexPrice']})`
-and `blackforge_latest({exchange:'okx', symbol:'BTC-USDT', columns:['price']})` at the same `ts` (or
-two series at the same interval for a history) → report the premium over the venue index and over
+and `blackforge_latest({exchange:'okx', symbol:'BTC-USDT', columns:['price']})` at the same `ts` (or,
+for a history, one `blackforge_futures_series` with `metrics:['markPrice','indexPrice']` and one spot
+`blackforge_series` at the same interval) → report the premium over the venue index and over
 BlackForge spot in bps, and say they are read in the same minute.
 
 **"Show me the biggest liquidations in the last hour."**
@@ -350,15 +364,15 @@ resting-liquidity sums in the quote currency at the last complete bucket for tha
 (1 min on ultra/payg, 5 min on max, 1 h on pro, 1 d on free), and reading `qualityFlags` before trusting them.
 
 **"Chart the bid-ask spread for BTC-USDT on OKX last week."**
-→ catalog — **there is no spread key.** Say so, then derive it: two `blackforge_series` calls
-(`bestAsk` and `bestBid`) over the same range and subtract point by point. Use `interval:'1h'` for a
-week (it is inside every paid plan's floor and reads cleanly; `5m` needs max or above and `1m`
-ultra/payg; a free key gets `1d`). State the window and the interval
-you actually used, and describe the line as the measured quantity over time, not as a trade cue.
+→ catalog: **there is no spread key.** Say so, then derive it: one `blackforge_series` call with
+`metrics:['bestAsk','bestBid']` over the range and subtract within each point's `values`. Use
+`interval:'1h'` for a week (it is inside every paid plan's floor and reads cleanly; `5m` needs max
+or above and `1m` ultra/payg; a free key gets `1d`). State the window and the interval you actually
+used, and describe the line as the measured quantity over time, not as a trade cue.
 
 **"Compare taker buy vs sell volume for SOL on Binance today."**
-→ two `blackforge_series` calls (`buyTradeVol`, `sellTradeVol`) or one `blackforge_latest` with both
-columns → present the ratio as measured aggressor balance.
+→ one `blackforge_series` call with `metrics:['buyTradeVol','sellTradeVol']` or one `blackforge_latest`
+with both columns → present the ratio as measured aggressor balance.
 
 ## References
 
