@@ -68,6 +68,25 @@ _family key: `openInterest` (a bucket reads the last minute's value)_
 | `openInterestValue` | Open interest value | quote | free | Open interest times the mark price, in the quote currency: the figure to compare across venues. |
 | `openInterestAt` | Open interest read at | ms | free | When the open interest was read. Equal to the snapshot everywhere except binance, which has no all-contract endpoint: its most traded contracts are read every minute and the rest in rotation, so the value can be a few minutes old (`OI_STALE` above 10 minutes). |
 
+## Candle
+_family key: `candle` (a bucket is a candle: its first open, highest high, lowest low, last close)_
+
+| column key | label | unit | min plan | measurement |
+|---|---|---|---|---|
+| `openPrice` | Open | price | free | Price of the minute's first trade, from the venue trade stream (binance: the open of its own one-minute bar). Null when the contract did not trade in the minute; a price is never carried over. A bucket reads its first non-null minute. |
+| `highPrice` | High | price | free | Highest trade price in the minute, over the same trades as `volume`. A bucket reads its highest minute. |
+| `lowPrice` | Low | price | free | Lowest trade price in the minute. A bucket reads its lowest minute. |
+| `closePrice` | Close | price | free | Price of the minute's last trade. A bucket reads its last non-null minute. Null on a minute without trades, where `lastPrice` still carries the venue's last trade at the snapshot. |
+
+With `volume` these are the contract's OHLCV: `blackforge_futures_series` with
+`metrics:['openPrice','highPrice','lowPrice','closePrice','volume']` returns one candle per bucket. They
+are built from trades only. bybit, bitget and mexc draw their own candles differently: each opens at
+the previous candle's close and counts that open in its high and low, so on those venues the venue's
+candle is (previous `closePrice`, max(`highPrice`, previous close), min(`lowPrice`, previous close),
+`closePrice`). okx, gate, kucoin and binance candles open at the first trade, like these columns.
+A minute covers (ts - 60 s, ts]: a trade stamped exactly on the minute boundary belongs to the minute
+that ENDS there, while a venue candle starts with it.
+
 ## Trade flow
 _family key: `tradeFlow` (a bucket sums its minutes)_
 
@@ -110,10 +129,10 @@ different thing on a futures row. Name the flag, never the number.
 | bit | mask | flag | what it says |
 |---|---|---|---|
 | 0 | 1 | `QUOTE_MISSING` | No venue snapshot for the contract that minute: prices, funding and open interest are null. |
-| 1 | 2 | `TRADES_PARTIAL` | The trade stream was not up for the whole minute (the first minute after a reconnect or a deploy): volume, taker volume and trade count are lower bounds. |
+| 1 | 2 | `TRADES_PARTIAL` | The trade stream was not up for the whole minute (the first minute after a reconnect or a deploy): volume, taker volume and trade count are lower bounds, and open, high, low and close cover only the trades received. |
 | 2 | 4 | `LIQ_PARTIAL` | The liquidation stream was not up for the whole minute: the liquidation columns are lower bounds. |
 | 3 | 8 | `OI_STALE` | binance only: the open interest was read more than 10 minutes before the minute end. |
-| 4 | 16 | `BAR_NOT_FINAL` | binance only: the venue's closing one-minute bar never arrived, so volume is its last in-progress bar. |
+| 4 | 16 | `BAR_NOT_FINAL` | binance only: the venue's closing one-minute bar never arrived, so volume and open, high, low and close are its last in-progress bar. |
 
 **Not sold, `internal: true`:** `snapshotAt`, `rowVersion` and `ingestedAt` measure our recorder
 (when the snapshot was read, which copy of a minute won a deduplication, when the row was written),
