@@ -66,7 +66,7 @@ _family key: `keys` · 4 metrics_
 |---|---|---|---|---|
 | `exchange` | Exchange | index | free | The exchange the snapshot came from. |
 | `symbol` | Symbol | index | free | The trading pair the snapshot describes. |
-| `ts` | Snapshot time | ms | free | The END of the window this row covers: the row aggregates what happened after the previous window closed, up to and including this instant. |
+| `ts` | Snapshot time | ms | free | At 1m and 5m, the END of the window this row covers: the row aggregates what happened after the previous window closed, up to and including this instant (the 5m row at 12:05 covers the trades after 12:00 up to 12:05). At 1h and 1d, the START of the hour or UTC day, as on venue candles (the 1h row at 12:00 covers 12:00 to 13:00). |
 | `ingestedAt` | Ingested time | ms | free | The time the snapshot was written to storage. |
 
 ## Candle (price)  
